@@ -19,6 +19,11 @@ export default function Home() {
   const [isForgotPassword, setIsForgotPassword] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
 
+  const [showLoginPass, setShowLoginPass] = useState(false);
+  const [showNewPass, setShowNewPass] = useState(false);
+  const [showConfirmPass, setShowConfirmPass] = useState(false);
+  const [showCurrentPass, setShowCurrentPass] = useState(false);
+
   const [activeTab, setActiveTab] = useState('dashboard');
   const [viewMode, setViewMode] = useState<'card' | 'list'>('card');
   const [filter, setFilter] = useState<'all' | 'online' | 'offline'>('all');
@@ -82,12 +87,12 @@ export default function Home() {
   const [blockSiteName, setBlockSiteName] = useState('');
   const [blockSiteUrl, setBlockSiteUrl] = useState('');
   const [blockDeviceId, setBlockDeviceId] = useState('');
-  const [applyToAllSites, setApplyToAllSites] = useState(false); // 🌟 নতুন
+  const [applyToAllSites, setApplyToAllSites] = useState(false);
 
   const [blockAppName, setBlockAppName] = useState('');
   const [blockAppProcess, setBlockAppProcess] = useState('');
   const [blockAppDeviceId, setBlockAppDeviceId] = useState('');
-  const [applyToAllApps, setApplyToAllApps] = useState(false); // 🌟 নতুন
+  const [applyToAllApps, setApplyToAllApps] = useState(false);
 
   const [profileImage, setProfileImage] = useState<string | null>(null);
   const [zoomLevel, setZoomLevel] = useState(1);
@@ -100,6 +105,13 @@ export default function Home() {
   const [newPass, setNewPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
   const [passMsg, setPassMsg] = useState('');
+
+  // ==========================================
+  // 🌟 Role Logic Definitions
+  // ==========================================
+  const isMasterAdmin = session?.user?.email === 'mytexanagency@gmail.com';
+  const isTrueSuperAdmin = userRole === 'super_admin' && !isMasterAdmin; 
+  const hasAdminAccess = isTrueSuperAdmin || userRole === 'admin' || isMasterAdmin;
 
   useEffect(() => {
     fetch('https://api.ipify.org?format=json')
@@ -116,6 +128,10 @@ export default function Home() {
       setSession(session);
       setLoading(false);
       if (session) {
+        // 🌟 মূল ফিক্স: has_set_password false থাকলে তাকে পাসওয়ার্ড পেজে আটকে রাখবে
+        if (session.user.user_metadata?.has_set_password === false || url.includes('type=invite') || url.includes('type=recovery')) {
+          setIsSettingPassword(true);
+        }
         fetchData();
         fetchUserRole(session.user.id);
         setProfileImage(session.user.user_metadata?.avatar_url || null);
@@ -129,6 +145,9 @@ export default function Home() {
       if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION') {
         setSession(session);
         if (session) {
+          if (session.user.user_metadata?.has_set_password === false) {
+            setIsSettingPassword(true);
+          }
           fetchData();
           fetchUserRole(session.user.id);
           setProfileImage(session.user.user_metadata?.avatar_url || null);
@@ -169,7 +188,7 @@ export default function Home() {
   useEffect(() => {
     if (!session || myIp === 'Checking...' || myIp === 'Unknown') return;
     
-    if (userRole === 'super_admin') {
+    if (isTrueSuperAdmin) {
       setIsAccessDenied(false);
       return;
     }
@@ -188,7 +207,7 @@ export default function Home() {
     } else {
       setIsAccessDenied(false);
     }
-  }, [ipFilterEnabled, ipRules, myIp, userRole, session]);
+  }, [ipFilterEnabled, ipRules, myIp, userRole, session, isTrueSuperAdmin]);
 
   const fetchUserRole = async (userId: string) => {
     const { data, error } = await supabase.from('profiles').select('role').eq('id', userId).single();
@@ -220,10 +239,7 @@ export default function Home() {
       const last7Days = [...Array(7)].map((_, i) => {
         const d = new Date();
         d.setDate(d.getDate() - i);
-        const year = d.getFullYear();
-        const month = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return `${year}-${month}-${day}`;
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       }).reverse();
 
       const processedData = last7Days.map(dateStr => {
@@ -260,14 +276,9 @@ export default function Home() {
             totalMins += log.total_minutes;
           }
         });
-        
         const hours = Math.floor(totalMins / 60);
         const mins = totalMins % 60;
-        return {
-          device_name: device.device_name,
-          display_time: `${hours}h ${mins}m`,
-          total_minutes: totalMins
-        };
+        return { device_name: device.device_name, display_time: `${hours}h ${mins}m`, total_minutes: totalMins };
       });
       setUptimeData(processedUptime);
     }
@@ -321,7 +332,6 @@ export default function Home() {
   const handleAddIpRule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newIp) return;
-    
     const ipRegex = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/;
     if (!ipRegex.test(newIp)) return alert("Please enter a valid IPv4 address (e.g. 192.168.1.1)");
 
@@ -362,10 +372,16 @@ export default function Home() {
 
   const handleSetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    // 🌟 পাসওয়ার্ড আপডেটের সাথে has_set_password true করা হলো
+    const { error } = await supabase.auth.updateUser({ 
+      password: newPassword,
+      data: { has_set_password: true } 
+    });
+    
     if (error) alert(error.message);
     else {
-      alert("Password set successfully!"); setIsSettingPassword(false);
+      alert("Password set successfully!"); 
+      setIsSettingPassword(false);
       window.history.replaceState(null, '', window.location.pathname);
     }
   };
@@ -414,7 +430,7 @@ export default function Home() {
   };
 
   const handleRoleChange = async (memberId: string, newRole: string) => {
-    if (userRole !== 'super_admin') return alert("Only Admin can change roles.");
+    if (!isTrueSuperAdmin) return alert("Only True Super Admin can change roles.");
     const memberEmail = members.find(m => m.id === memberId)?.email || 'Unknown';
     await supabase.from('profiles').update({ role: newRole }).eq('id', memberId);
     await addLog("Role Changed", `Changed role of ${memberEmail} to ${newRole}`);
@@ -422,24 +438,49 @@ export default function Home() {
   };
 
   const handleDeleteMember = async (memberId: string) => {
-    if (userRole !== 'super_admin') return alert("Only Admin can delete members.");
+    if (!hasAdminAccess) return alert("Access Denied.");
+    
+    const targetMember = members.find(m => m.id === memberId);
+    if (!targetMember) return;
+
+    if (!isTrueSuperAdmin) {
+      if (targetMember.invited_by !== session.user.id) {
+        return alert("You can only delete members you invited.");
+      }
+    }
+
     if(confirm("Delete this member permanently?")) {
       try {
-        const memberEmail = members.find(m => m.id === memberId)?.email || 'Unknown';
-        await fetch('/api/delete-user', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: memberId }) });
+        const memberEmail = targetMember.email || 'Unknown';
+        const response = await fetch('/api/delete-user', { 
+          method: 'POST', 
+          headers: { 'Content-Type': 'application/json' }, 
+          body: JSON.stringify({ userId: memberId }) 
+        });
+        
+        if (!response.ok) {
+          const errData = await response.json();
+          throw new Error(errData.error || "Failed to delete user");
+        }
+
         await addLog("Member Deleted", `Deleted member: ${memberEmail}`);
         fetchData(); 
-      } catch (err) { alert("Network error."); }
+        alert("Member deleted successfully!");
+      } catch (err: any) { 
+        alert("Error: " + err.message); 
+      }
     }
   };
 
   const handleInviteMember = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const finalRole = userRole === 'admin' ? 'admin' : inviteRole;
+      const finalRole = isTrueSuperAdmin ? inviteRole : 'admin';
+      
+      // 🌟 ইনভাইটের সময় has_set_password false করা হলো
       const { error } = await supabase.auth.signUp({
         email: inviteEmail, password: 'TexanTempPass!123',
-        options: { data: { role: finalRole, invited_by: session.user.id }, emailRedirectTo: `${window.location.origin}/?invite=true` }
+        options: { data: { role: finalRole, invited_by: session.user.id, has_set_password: false }, emailRedirectTo: `${window.location.origin}/?invite=true` }
       });
       if (error) throw error;
       await addLog("Member Invited", `Invited ${inviteEmail} as ${finalRole}`);
@@ -463,14 +504,14 @@ export default function Home() {
       interval_minutes: editInterval, idle_limit: editIdleLimit, break_start: editBreakStart || null, break_end: editBreakEnd || null,
       telegram_group_ids: editGroupIds, telegram_group_id: editGroupIds[0] || null, 
     };
-    if (userRole === 'super_admin' || userRole === 'admin') { updateData.device_name = editDeviceName; updateData.ip_address = editDeviceIp; }
+    if (hasAdminAccess) { updateData.device_name = editDeviceName; updateData.ip_address = editDeviceIp; }
     await supabase.from('devices').update(updateData).eq('id', selectedDevice.id);
     await addLog("Device Updated", `Updated config for device: ${editDeviceName}`);
     setIsEditModalOpen(false); fetchData();
   };
 
   const handleDeleteDevice = async (id: string) => {
-    if (userRole !== 'super_admin' && userRole !== 'admin') return alert("Access Denied.");
+    if (!hasAdminAccess) return alert("Access Denied.");
     if(confirm("Delete this device permanently?")) { 
       const deviceName = devices.find(d => d.id === id)?.device_name || 'Unknown';
       await supabase.from('devices').delete().eq('id', id); 
@@ -479,7 +520,7 @@ export default function Home() {
   };
 
   const handleToggleActive = async (id: string, currentStatus: boolean) => {
-    if (userRole !== 'super_admin' && userRole !== 'admin') return alert("Access Denied.");
+    if (!hasAdminAccess) return alert("Access Denied.");
     setDevices(devices.map(d => d.id === id ? { ...d, is_active: !currentStatus } : d));
     await supabase.from('devices').update({ is_active: !currentStatus }).eq('id', id);
     const deviceName = devices.find(d => d.id === id)?.device_name || 'Unknown';
@@ -494,7 +535,6 @@ export default function Home() {
     setIsAddDeviceModalOpen(false); setNewDeviceName(''); setNewDeviceIp(''); setNewDeviceMac(''); fetchData();
   };
 
-  // 🌟 নতুন: Global Site Blocker লজিক
   const handleAddBlockedSite = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!applyToAllSites && !blockDeviceId) return alert("Please select a device or apply to all.");
@@ -518,7 +558,6 @@ export default function Home() {
     }
   };
 
-  // 🌟 নতুন: Global App Blocker লজিক
   const handleAddBlockedApp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!applyToAllApps && !blockAppDeviceId) return alert("Please select a device or apply to all.");
@@ -562,7 +601,7 @@ export default function Home() {
     setIsEditGroupModalOpen(false); fetchData();
   };
   const handleRemoveGroup = async (id: string) => {
-    if (userRole !== 'super_admin' && userRole !== 'admin') return alert("Access Denied.");
+    if (!hasAdminAccess) return alert("Access Denied.");
     if(confirm("Remove this group?")) { 
       const groupName = groups.find(g => g.id === id)?.group_name || 'Unknown';
       await supabase.from('telegram_groups').delete().eq('id', id); 
@@ -585,26 +624,23 @@ export default function Home() {
   });
 
   const visibleMembers = members.filter(m => {
-    if (userRole === 'super_admin') return true; 
-    if (userRole === 'admin') return m.invited_by === session.user.id || m.id === session.user.id;
+    if (isTrueSuperAdmin) return true; 
+    if (userRole === 'admin' || isMasterAdmin) return m.invited_by === session.user.id || m.id === session.user.id;
     return m.id === session.user.id; 
   });
 
   const visibleGroups = groups.filter(g => {
-    if (userRole === 'super_admin') return true;
+    if (isTrueSuperAdmin) return true;
     if (!g.created_by) return true;
     const creator = members.find(m => m.id === g.created_by);
     if (creator && creator.role === 'super_admin') return false;
-    if (userRole === 'admin') return g.created_by === session.user.id;
+    if (userRole === 'admin' || isMasterAdmin) return g.created_by === session.user.id;
     return true;
   });
 
-  // 🌟 নতুন: সামারি ডাটা ক্যালকুলেশন
   const totalDevices = devices.length;
   const onlineDevices = devices.filter(d => isDeviceOnline(d.last_heartbeat)).length;
   const totalBlockedSites = blockedSites.length;
-  
-  // আজকের স্ক্রিনশট (চার্টের সর্বশেষ ডাটা থেকে)
   let todayScreenshots = 0;
   if (chartData.length > 0) {
     const latestDayData = chartData[chartData.length - 1];
@@ -615,32 +651,44 @@ export default function Home() {
 
   const SidebarContent = () => (
     <>
-      <div className="p-6"><h1 className="text-2xl font-bold tracking-wider text-white">Te<span className="text-[#F7D117]">x</span>an agency</h1></div>
+      <div className="p-6 flex justify-center">
+        <img src="/logo-dark.png" alt="Texan" className="h-8 object-contain dark:hidden" />
+        <img src="/logo-light.png" alt="Texan" className="h-8 object-contain hidden dark:block" />
+      </div>
       <nav className="flex-1 px-4 space-y-2 mt-4">
         {['dashboard', 'devices', 'telegram', 'members', 'blocker', 'audit', 'security'].map((tab) => {
-          if (tab === 'members' && userRole !== 'super_admin' && userRole !== 'admin') return null;
-          if (tab === 'telegram' && userRole === 'contributor') return null;
-          if (['blocker', 'audit', 'security'].includes(tab) && userRole !== 'super_admin') return null;
+          if (['blocker', 'audit', 'security'].includes(tab) && !isTrueSuperAdmin) return null;
+          
+          if (tab === 'members' && !hasAdminAccess) return null;
+          if (tab === 'telegram' && userRole === 'contributor' && !isMasterAdmin) return null;
 
           return (
-            <button key={tab} onClick={() => { setActiveTab(tab); setIsMobileMenuOpen(false); }} className={`w-full text-left flex items-center space-x-3 px-4 py-3 rounded-lg capitalize transition-colors ${activeTab === tab ? 'bg-[#F7D117]/10 text-[#F7D117] border border-[#F7D117]/20' : 'text-gray-400 hover:text-white hover:bg-[#1a1a1a]'}`}>
+            <button 
+              key={tab} 
+              onClick={() => { setActiveTab(tab); setIsMobileMenuOpen(false); }} 
+              className={`w-full text-left flex items-center space-x-3 px-4 py-3 rounded-lg capitalize transition-all duration-300 cursor-pointer ${
+                activeTab === tab 
+                  ? 'bg-[#F7D117]/10 text-[#F7D117] border border-[#F7D117]/50 shadow-[0_0_10px_rgba(247,209,23,0.1)]' 
+                  : 'text-gray-400 hover:text-white hover:bg-[#1a1a1a] border border-transparent hover:border-[#F7D117]/30'
+              }`}
+            >
               {tab === 'telegram' ? 'Telegram Groups' : tab === 'members' ? 'Team Members' : tab === 'blocker' ? 'Site & App Blocker' : tab === 'audit' ? 'Audit Logs' : tab === 'security' ? 'IP Security' : tab}
             </button>
           );
         })}
       </nav>
       <div className="p-4 border-t border-gray-800">
-        <div className="flex items-center justify-between bg-[#1a1a1a] p-3 rounded-xl border border-gray-800">
+        <div className="flex items-center justify-between bg-[#1a1a1a] p-3 rounded-xl border border-gray-800 hover:border-[#F7D117]/30 transition-all">
           <div className="flex items-center space-x-3 overflow-hidden">
-            <button onClick={() => setIsProfileModalOpen(true)} className="w-10 h-10 shrink-0 rounded-full bg-[#F7D117] flex items-center justify-center text-black font-bold overflow-hidden border border-gray-600 hover:scale-105 transition-transform">
+            <button onClick={() => setIsProfileModalOpen(true)} className="w-10 h-10 shrink-0 rounded-full bg-[#F7D117] flex items-center justify-center text-black font-bold overflow-hidden border border-gray-600 hover:scale-105 transition-transform cursor-pointer">
               {profileImage ? <img src={profileImage} className="w-full h-full object-cover" style={{ transform: `scale(${zoomLevel}) translate(${imgPosition.x}px, ${imgPosition.y}px)` }} /> : session?.user?.email?.charAt(0).toUpperCase()}
             </button>
             <div className="min-w-0">
               <p className="text-sm font-medium text-white truncate">{session?.user?.email}</p>
-              <p className="text-xs text-[#F7D117] capitalize">{userRole}</p>
+              <p className="text-xs text-[#F7D117] capitalize">{isMasterAdmin ? 'super admin' : userRole}</p>
             </div>
           </div>
-          <button onClick={handleLogout} className="text-gray-500 hover:text-red-500 transition-colors p-2"><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg></button>
+          <button onClick={handleLogout} className="text-gray-500 hover:text-red-500 transition-colors p-2 cursor-pointer"><svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg></button>
         </div>
       </div>
     </>
@@ -655,7 +703,7 @@ export default function Home() {
           <svg className="w-20 h-20 text-red-500 mx-auto mb-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
           <h2 className="text-2xl font-bold text-white mb-2">Access Denied</h2>
           <p className="text-gray-400 mb-6">Your IP address (<span className="font-mono text-red-400">{myIp}</span>) has been blocked by the administrator.</p>
-          <button onClick={handleLogout} className="px-6 py-2 bg-red-500/10 text-red-500 font-bold rounded-lg border border-red-500/20 hover:bg-red-500/20">Logout</button>
+          <button onClick={handleLogout} className="px-6 py-2 bg-red-500/10 text-red-500 font-bold rounded-lg border border-red-500/20 hover:bg-red-500/20 cursor-pointer">Logout</button>
         </div>
       </div>
     );
@@ -663,13 +711,29 @@ export default function Home() {
 
   if (isSettingPassword) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0a0a0a] relative overflow-hidden p-4">
-        <div className="w-full max-w-md p-8 bg-[#111111] rounded-2xl border border-gray-800 shadow-2xl relative z-10">
-          <h1 className="text-3xl font-bold tracking-wider text-white text-center mb-2">Te<span className="text-[#F7D117]">x</span>an agency</h1>
-          <p className="text-center text-gray-400 mb-6 text-sm">Set your new password to continue.</p>
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#FFF7D6] via-[#FFEAA7] to-[#FFF7D6] dark:from-[#111111] dark:via-[#0a0a0a] dark:to-[#111111] p-4 relative overflow-hidden">
+        <div className="w-full max-w-md p-8 bg-white/40 dark:bg-black/40 backdrop-blur-xl rounded-2xl border border-white/40 dark:border-white/10 shadow-2xl relative z-10">
+          <div className="flex justify-center mb-8">
+            <img src="/logo-dark.png" alt="Texan" className="h-10 object-contain dark:hidden" />
+            <img src="/logo-light.png" alt="Texan" className="h-10 object-contain hidden dark:block" />
+          </div>
+          <h2 className="text-2xl font-bold text-center text-gray-800 dark:text-white mb-2">Set New Password</h2>
+          <p className="text-center text-gray-600 dark:text-gray-400 mb-6 text-sm">Please enter your new password to continue.</p>
           <form className="space-y-4" onSubmit={handleSetPassword}>
-            <div><label className="block text-sm text-gray-400 mb-1">New Password</label><input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full px-4 py-3 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" required minLength={6} /></div>
-            <button type="submit" className="w-full py-3 bg-[#F7D117] text-black font-bold rounded-lg mt-4">Save Password & Login</button>
+            <div className="relative">
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">New Password</label>
+              <input 
+                type={showNewPass ? "text" : "password"} 
+                value={newPassword} 
+                onChange={(e) => setNewPassword(e.target.value)} 
+                className="w-full px-4 py-3 bg-white/50 dark:bg-black/50 border border-gray-300 dark:border-gray-700 rounded-lg text-gray-900 dark:text-white focus:outline-none focus:border-[#F7D117] transition-colors pr-10" 
+                required minLength={6} 
+              />
+              <button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-[34px] text-gray-500 hover:text-[#F7D117] cursor-pointer">
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+              </button>
+            </div>
+            <button type="submit" className="w-full py-3 bg-[#F7D117] hover:bg-yellow-500 text-black font-bold rounded-lg mt-4 transition-all shadow-[0_0_15px_rgba(247,209,23,0.4)] cursor-pointer">Save Password & Login</button>
           </form>
         </div>
       </div>
@@ -678,24 +742,56 @@ export default function Home() {
 
   if (!session) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0a0a0a] relative overflow-hidden p-4">
-        <div className="w-full max-w-md p-8 bg-[#111111] rounded-2xl border border-gray-800 shadow-2xl relative z-10">
-          <h1 className="text-3xl font-bold tracking-wider text-white text-center mb-8">Te<span className="text-[#F7D117]">x</span>an agency</h1>
-          {errorMsg && <div className="mb-4 p-3 bg-red-500/10 text-red-400 text-sm rounded-lg text-center">{errorMsg}</div>}
-          {successMsg && <div className="mb-4 p-3 bg-green-500/10 text-green-400 text-sm rounded-lg text-center">{successMsg}</div>}
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-[#FFF7D6] via-[#FFEAA7] to-[#FFF7D6] dark:from-[#111111] dark:via-[#0a0a0a] dark:to-[#111111] p-4 relative overflow-hidden">
+        <div className="w-full max-w-md p-8 bg-white/40 dark:bg-black/40 backdrop-blur-xl rounded-2xl border border-white/40 dark:border-white/10 shadow-2xl relative z-10">
+          <div className="flex justify-center mb-8">
+            <img src="/logo-dark.png" alt="Texan" className="h-10 object-contain dark:hidden" />
+            <img src="/logo-light.png" alt="Texan" className="h-10 object-contain hidden dark:block" />
+          </div>
+          {errorMsg && <div className="mb-4 p-3 bg-red-500/10 text-red-500 text-sm rounded-lg text-center font-medium border border-red-500/20">{errorMsg}</div>}
+          {successMsg && <div className="mb-4 p-3 bg-green-500/10 text-green-500 text-sm rounded-lg text-center font-medium border border-green-500/20">{successMsg}</div>}
           {isForgotPassword ? (
             <form className="space-y-4" onSubmit={handleForgotPassword}>
-              <p className="text-sm text-gray-400 text-center mb-4">Enter your email to receive a password reset link.</p>
-              <div><label className="block text-sm text-gray-400 mb-1">Email</label><input type="email" value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} className="w-full px-4 py-3 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" required /></div>
-              <button type="submit" className="w-full py-3 bg-[#F7D117] text-black font-bold rounded-lg mt-4">Send Reset Link</button>
-              <p className="text-center mt-4"><button type="button" onClick={() => setIsForgotPassword(false)} className="text-sm text-gray-400 hover:text-white">Back to Login</button></p>
+              <p className="text-sm text-gray-600 dark:text-gray-400 text-center mb-4">Enter your email to receive a password reset link.</p>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email</label>
+                <div className="relative">
+                  <input type="email" value={resetEmail} onChange={(e) => setResetEmail(e.target.value)} className="w-full px-4 py-3 bg-white/50 dark:bg-black/50 border border-gray-300 dark:border-gray-700 rounded-lg text-gray-900 dark:text-white focus:outline-none focus:border-[#F7D117] pl-10" required />
+                  <svg className="w-5 h-5 text-gray-400 absolute left-3 top-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
+                </div>
+              </div>
+              <button type="submit" className="w-full py-3 bg-[#F7D117] hover:bg-yellow-500 text-black font-bold rounded-lg mt-4 transition-all shadow-[0_0_15px_rgba(247,209,23,0.4)] cursor-pointer">Send Reset Link</button>
+              <p className="text-center mt-4"><button type="button" onClick={() => setIsForgotPassword(false)} className="text-sm text-gray-600 dark:text-gray-400 hover:text-[#F7D117] transition-colors cursor-pointer">Back to Login</button></p>
             </form>
           ) : (
-            <form className="space-y-4" onSubmit={handleLogin}>
-              <div><label className="block text-sm text-gray-400 mb-1">Email</label><input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-4 py-3 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" required /></div>
-              <div><label className="block text-sm text-gray-400 mb-1">Password</label><input type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full px-4 py-3 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" required /></div>
-              <button type="submit" className="w-full py-3 bg-[#F7D117] text-black font-bold rounded-lg mt-4">Sign In</button>
-              <p className="text-center mt-4"><button type="button" onClick={() => setIsForgotPassword(true)} className="text-sm text-gray-400 hover:text-white hover:underline">Forgot Password?</button></p>
+            <form className="space-y-5" onSubmit={handleLogin}>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email</label>
+                <div className="relative">
+                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full px-4 py-3 bg-white/50 dark:bg-black/50 border border-gray-300 dark:border-gray-700 rounded-lg text-gray-900 dark:text-white focus:outline-none focus:border-[#F7D117] pl-10 transition-colors" required placeholder="you@company.com" />
+                  <svg className="w-5 h-5 text-gray-400 absolute left-3 top-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
+                </div>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Password</label>
+                <div className="relative">
+                  <input 
+                    type={showLoginPass ? "text" : "password"} 
+                    value={password} 
+                    onChange={(e) => setPassword(e.target.value)} 
+                    className="w-full px-4 py-3 bg-white/50 dark:bg-black/50 border border-gray-300 dark:border-gray-700 rounded-lg text-gray-900 dark:text-white focus:outline-none focus:border-[#F7D117] pr-10 transition-colors" 
+                    required 
+                    placeholder="••••••••"
+                  />
+                  <button type="button" onClick={() => setShowLoginPass(!showLoginPass)} className="absolute right-3 top-3.5 text-gray-500 hover:text-[#F7D117] cursor-pointer">
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+                  </button>
+                </div>
+              </div>
+              <div className="flex justify-end">
+                 <button type="button" onClick={() => setIsForgotPassword(true)} className="text-sm text-[#F7D117] hover:underline cursor-pointer">Forgot password?</button>
+              </div>
+              <button type="submit" className="w-full py-3 bg-[#F7D117] hover:bg-yellow-500 text-black font-bold rounded-lg mt-2 transition-all shadow-[0_0_15px_rgba(247,209,23,0.4)] cursor-pointer">Sign in</button>
             </form>
           )}
         </div>
@@ -722,12 +818,12 @@ export default function Home() {
 
       <main className="flex-1 flex flex-col w-full min-w-0 h-screen overflow-hidden">
         <header className="h-20 border-b border-gray-800 flex items-center justify-between px-4 md:px-8 bg-[#0a0a0a] shrink-0 gap-3 md:gap-4">
-          <button onClick={() => setIsMobileMenuOpen(true)} className="lg:hidden p-2 text-gray-400 hover:text-white transition-colors shrink-0">
+          <button onClick={() => setIsMobileMenuOpen(true)} className="lg:hidden p-2 text-gray-400 hover:text-white transition-colors shrink-0 cursor-pointer">
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
           </button>
           <div className="relative flex-1 w-full">
             <div className="relative">
-              <input type="text" placeholder="Search devices..." value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setShowSuggestions(true); }} onFocus={() => setShowSuggestions(true)} onBlur={() => setTimeout(() => setShowSuggestions(false), 200)} className="w-full pl-10 pr-4 py-2.5 bg-[#111111] border border-gray-800 rounded-lg focus:outline-none focus:border-[#F7D117] text-sm text-white" />
+              <input type="text" placeholder="Search devices..." value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setShowSuggestions(true); }} onFocus={() => setShowSuggestions(true)} onBlur={() => setTimeout(() => setShowSuggestions(false), 200)} className="w-full pl-10 pr-4 py-2.5 bg-[#111111] border border-gray-800 rounded-lg focus:outline-none focus:border-[#F7D117] text-sm text-white transition-colors" />
               <svg className="w-5 h-5 text-gray-500 absolute left-3 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
             </div>
             {showSuggestions && searchQuery.length > 0 && filteredDevices.length > 0 && (
@@ -741,7 +837,7 @@ export default function Home() {
               </div>
             )}
           </div>
-          <button onClick={() => setIsProfileModalOpen(true)} className="w-10 h-10 shrink-0 rounded-full bg-[#F7D117] flex items-center justify-center text-black font-bold overflow-hidden border border-gray-600">
+          <button onClick={() => setIsProfileModalOpen(true)} className="w-10 h-10 shrink-0 rounded-full bg-[#F7D117] flex items-center justify-center text-black font-bold overflow-hidden border border-gray-600 cursor-pointer hover:shadow-[0_0_10px_rgba(247,209,23,0.5)] transition-all">
             {profileImage ? <img src={profileImage} className="w-full h-full object-cover" style={{ transform: `scale(${zoomLevel}) translate(${imgPosition.x}px, ${imgPosition.y}px)` }} /> : session.user.email?.charAt(0).toUpperCase()}
           </button>
         </header>
@@ -750,9 +846,8 @@ export default function Home() {
           
           {activeTab === 'dashboard' && (
             <>
-              {/* 🌟 নতুন: Summary Cards */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-                <div className="bg-[#111111] border border-gray-800 rounded-2xl p-6 flex items-center justify-between">
+                <div className="bg-[#111111] border border-gray-800 hover:border-[#F7D117]/50 hover:shadow-[0_0_15px_rgba(247,209,23,0.1)] transition-all duration-300 rounded-2xl p-6 flex items-center justify-between cursor-pointer">
                   <div>
                     <p className="text-gray-400 text-sm mb-1">Total Devices</p>
                     <h3 className="text-3xl font-bold text-white">{totalDevices}</h3>
@@ -761,7 +856,7 @@ export default function Home() {
                     <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>
                   </div>
                 </div>
-                <div className="bg-[#111111] border border-gray-800 rounded-2xl p-6 flex items-center justify-between">
+                <div className="bg-[#111111] border border-gray-800 hover:border-green-500/50 hover:shadow-[0_0_15px_rgba(74,222,128,0.1)] transition-all duration-300 rounded-2xl p-6 flex items-center justify-between cursor-pointer">
                   <div>
                     <p className="text-gray-400 text-sm mb-1">Online Now</p>
                     <h3 className="text-3xl font-bold text-green-400">{onlineDevices}</h3>
@@ -770,7 +865,7 @@ export default function Home() {
                     <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0"></path></svg>
                   </div>
                 </div>
-                <div className="bg-[#111111] border border-gray-800 rounded-2xl p-6 flex items-center justify-between">
+                <div className="bg-[#111111] border border-gray-800 hover:border-red-500/50 hover:shadow-[0_0_15px_rgba(248,113,113,0.1)] transition-all duration-300 rounded-2xl p-6 flex items-center justify-between cursor-pointer">
                   <div>
                     <p className="text-gray-400 text-sm mb-1">Blocked Sites</p>
                     <h3 className="text-3xl font-bold text-red-400">{totalBlockedSites}</h3>
@@ -779,7 +874,7 @@ export default function Home() {
                     <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
                   </div>
                 </div>
-                <div className="bg-[#111111] border border-gray-800 rounded-2xl p-6 flex items-center justify-between">
+                <div className="bg-[#111111] border border-gray-800 hover:border-blue-500/50 hover:shadow-[0_0_15px_rgba(96,165,250,0.1)] transition-all duration-300 rounded-2xl p-6 flex items-center justify-between cursor-pointer">
                   <div>
                     <p className="text-gray-400 text-sm mb-1">Today's Screenshots</p>
                     <h3 className="text-3xl font-bold text-blue-400">{todayScreenshots}</h3>
@@ -790,7 +885,7 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="mb-8 bg-[#111111] border border-gray-800 rounded-2xl p-6">
+              <div className="mb-8 bg-[#111111] border border-gray-800 hover:border-[#F7D117]/30 transition-all duration-300 rounded-2xl p-6">
                 <div className="flex justify-between items-center mb-6">
                   <h3 className="text-lg font-bold text-white">Weekly Screenshot Activity</h3>
                   <span className="text-xs text-gray-500">Last 7 Days</span>
@@ -801,33 +896,24 @@ export default function Home() {
                       <CartesianGrid strokeDasharray="3 3" stroke="#222" vertical={false} />
                       <XAxis dataKey="date" stroke="#666" tick={{ fill: '#888', fontSize: 12 }} axisLine={false} tickLine={false} />
                       <YAxis stroke="#666" tick={{ fill: '#888', fontSize: 12 }} axisLine={false} tickLine={false} allowDecimals={false} />
-                      <Tooltip 
-                        cursor={{ fill: '#F7D117', opacity: 0.1 }}
-                        contentStyle={{ backgroundColor: '#1a1a1a', borderColor: '#333', borderRadius: '8px', color: '#fff' }}
-                      />
+                      <Tooltip cursor={{ fill: '#F7D117', opacity: 0.1 }} contentStyle={{ backgroundColor: '#1a1a1a', borderColor: '#333', borderRadius: '8px', color: '#fff' }} />
                       <Legend wrapperStyle={{ fontSize: '12px', color: '#888' }} />
                       {devices.map((device, index) => (
-                        <Bar 
-                          key={device.id} 
-                          dataKey={device.device_name} 
-                          stackId="a" 
-                          fill={COLORS[index % COLORS.length]} 
-                          radius={[0, 0, 0, 0]} 
-                        />
+                        <Bar key={device.id} dataKey={device.device_name} stackId="a" fill={COLORS[index % COLORS.length]} radius={[0, 0, 0, 0]} />
                       ))}
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               </div>
 
-              <div className="mb-8 bg-[#111111] border border-gray-800 rounded-2xl p-6">
+              <div className="mb-8 bg-[#111111] border border-gray-800 hover:border-[#F7D117]/30 transition-all duration-300 rounded-2xl p-6">
                 <div className="flex justify-between items-center mb-6">
                   <h3 className="text-lg font-bold text-white">Weekly Device Uptime</h3>
                   <span className="text-xs text-gray-500">Last 7 Days</span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                   {uptimeData.map((data, idx) => (
-                    <div key={idx} className="bg-[#0a0a0a] p-4 rounded-xl border border-gray-800 flex justify-between items-center">
+                    <div key={idx} className="bg-[#0a0a0a] p-4 rounded-xl border border-gray-800 flex justify-between items-center hover:border-[#F7D117]/30 transition-all cursor-pointer">
                       <div className="flex items-center space-x-3">
                         <div className="w-3 h-3 rounded-full bg-green-500"></div>
                         <span className="text-sm font-medium text-gray-200">{data.device_name}</span>
@@ -847,16 +933,16 @@ export default function Home() {
                 <h2 className="text-2xl font-semibold">{activeTab === 'dashboard' ? 'Live Devices Overview' : 'All Devices'}</h2>
                 <div className="flex items-center gap-2 w-full xl:w-auto mt-2 xl:mt-0">
                   <div className="flex bg-[#111111] border border-gray-800 rounded-lg p-1 shrink-0">
-                    <button onClick={() => setViewMode('list')} className={`p-2 rounded-md transition-colors ${viewMode === 'list' ? 'bg-[#222] text-[#F7D117]' : 'text-gray-500 hover:text-white'}`}><svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
-                    <button onClick={() => setViewMode('card')} className={`p-2 rounded-md transition-colors ${viewMode === 'card' ? 'bg-[#222] text-[#F7D117]' : 'text-gray-500 hover:text-white'}`}><svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg></button>
+                    <button onClick={() => setViewMode('list')} className={`p-2 rounded-md transition-all cursor-pointer ${viewMode === 'list' ? 'bg-[#222] text-[#F7D117]' : 'text-gray-500 hover:text-white'}`}><svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16"></path></svg></button>
+                    <button onClick={() => setViewMode('card')} className={`p-2 rounded-md transition-all cursor-pointer ${viewMode === 'card' ? 'bg-[#222] text-[#F7D117]' : 'text-gray-500 hover:text-white'}`}><svg className="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"></path></svg></button>
                   </div>
                   <div className="flex bg-[#111111] border border-gray-800 rounded-lg p-1 shrink-0">
                     {['all', 'online', 'offline'].map((f) => (
-                      <button key={f} onClick={() => setFilter(f as any)} className={`px-2 md:px-4 py-1.5 md:py-2 text-xs md:text-sm rounded-md capitalize transition-colors ${filter === f ? 'bg-[#222] text-white' : 'text-gray-400 hover:text-white'}`}>{f}</button>
+                      <button key={f} onClick={() => setFilter(f as any)} className={`px-2 md:px-4 py-1.5 md:py-2 text-xs md:text-sm rounded-md capitalize transition-all cursor-pointer ${filter === f ? 'bg-[#222] text-white border border-[#F7D117]/30' : 'text-gray-400 hover:text-white'}`}>{f}</button>
                     ))}
                   </div>
-                  {(userRole === 'super_admin' || userRole === 'admin') && (
-                    <button onClick={() => setIsAddDeviceModalOpen(true)} className="flex items-center justify-center px-3 py-2 md:px-4 bg-[#F7D117] text-black font-bold rounded-lg hover:bg-yellow-500 transition-colors shrink-0 ml-auto xl:ml-0">
+                  {hasAdminAccess && (
+                    <button onClick={() => setIsAddDeviceModalOpen(true)} className="flex items-center justify-center px-3 py-2 md:px-4 bg-[#F7D117] text-black font-bold rounded-lg hover:bg-yellow-500 transition-all shrink-0 ml-auto xl:ml-0 cursor-pointer hover:shadow-[0_0_15px_rgba(247,209,23,0.4)]">
                       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4"></path></svg>
                       <span className="hidden md:inline ml-1 text-sm">Add Device</span>
                     </button>
@@ -869,10 +955,10 @@ export default function Home() {
               ) : viewMode === 'card' ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
                   {filteredDevices.map((device) => (
-                    <div key={device.id} className="bg-[#111111] border border-gray-800 rounded-2xl overflow-hidden group hover:border-[#F7D117]/50 transition-all flex flex-col">
+                    <div key={device.id} className="bg-[#111111] border border-gray-800 hover:border-[#F7D117]/50 hover:shadow-[0_0_15px_rgba(247,209,23,0.1)] transition-all duration-300 rounded-2xl overflow-hidden group flex flex-col cursor-pointer">
                       <div className="relative h-48 bg-gray-900 flex items-center justify-center shrink-0">
                         {device.screenshots && device.screenshots.length > 0 ? (
-                          <img src={device.screenshots[0]} alt="Latest Screenshot" className="w-full h-full object-cover relative z-10 opacity-80 group-hover:opacity-100 transition-opacity cursor-pointer" onClick={() => setSelectedImg(device.screenshots[0])} />
+                          <img src={device.screenshots[0]} alt="Latest Screenshot" className="w-full h-full object-cover relative z-10 opacity-80 group-hover:opacity-100 transition-opacity" onClick={() => setSelectedImg(device.screenshots[0])} />
                         ) : (<span className="text-gray-600">No Screenshot Yet</span>)}
                         <div className="absolute top-3 right-3 z-20 flex items-center space-x-1 bg-black/60 px-2 py-1 rounded-full backdrop-blur-sm pointer-events-none">
                           <div className={`w-2 h-2 rounded-full ${isDeviceOnline(device.last_heartbeat) ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`}></div>
@@ -885,9 +971,12 @@ export default function Home() {
                             <h3 className="text-lg font-bold text-white truncate">{device.device_name}</h3>
                             <p className="text-xs text-gray-500 font-mono mt-1 truncate">IP: {device.ip_address || 'Not set'}</p>
                             <p className="text-xs text-gray-400 mt-1">Interval: {device.interval_minutes}m | Idle: {device.idle_limit ?? 5}m</p>
+                            <div className="flex items-center space-x-2 mt-1">
+                               <span className="text-xs text-blue-400 font-mono bg-blue-500/10 px-2 py-0.5 rounded">v{device.agent_version || '1.0.0'}</span>
+                            </div>
                           </div>
-                          <label className={`relative inline-flex items-center shrink-0 ${userRole === 'super_admin' || userRole === 'admin' ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}`}>
-                            <input type="checkbox" checked={device.is_active} onChange={() => handleToggleActive(device.id, device.is_active)} disabled={userRole !== 'super_admin' && userRole !== 'admin'} className="sr-only peer" />
+                          <label className={`relative inline-flex items-center shrink-0 ${hasAdminAccess ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}`}>
+                            <input type="checkbox" checked={device.is_active} onChange={() => handleToggleActive(device.id, device.is_active)} disabled={!hasAdminAccess} className="sr-only peer" />
                             <div className="w-11 h-6 bg-gray-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#F7D117]"></div>
                           </label>
                         </div>
@@ -898,10 +987,10 @@ export default function Home() {
                           <div className="w-1/3 h-12 bg-gray-800 rounded-md overflow-hidden cursor-pointer hover:opacity-80 transition-opacity" onClick={() => device.screenshots?.[2] && setSelectedImg(device.screenshots[2])}>
                             {device.screenshots?.[2] && <img src={device.screenshots[2]} className="w-full h-full object-cover" alt="prev2" />}
                           </div>
-                          <button onClick={() => openEditModal(device)} className="w-1/3 h-12 bg-[#F7D117]/10 rounded-md flex items-center justify-center border border-[#F7D117]/20 hover:bg-[#F7D117]/20 transition-colors"><span className="text-xs text-[#F7D117]">Config</span></button>
+                          <button onClick={() => openEditModal(device)} className="w-1/3 h-12 bg-[#F7D117]/10 rounded-md flex items-center justify-center border border-[#F7D117]/20 hover:bg-[#F7D117]/20 transition-all cursor-pointer"><span className="text-xs text-[#F7D117]">Config</span></button>
                         </div>
-                        {(userRole === 'super_admin' || userRole === 'admin') && (
-                          <button onClick={() => handleDeleteDevice(device.id)} className="w-full mt-3 py-2 bg-red-500/10 text-red-500 text-xs font-bold rounded-lg border border-red-500/20 hover:bg-red-500/20 transition-colors">Remove Device</button>
+                        {hasAdminAccess && (
+                          <button onClick={() => handleDeleteDevice(device.id)} className="w-full mt-3 py-2 bg-red-500/10 text-red-500 text-xs font-bold rounded-lg border border-red-500/20 hover:bg-red-500/20 transition-all cursor-pointer">Remove Device</button>
                         )}
                       </div>
                     </div>
@@ -910,7 +999,7 @@ export default function Home() {
               ) : (
                 <div className="flex flex-col gap-4">
                    {filteredDevices.map((device) => (
-                    <div key={device.id} className="bg-[#111111] border border-gray-800 rounded-xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 hover:border-[#F7D117]/50 transition-all">
+                    <div key={device.id} className="bg-[#111111] border border-gray-800 hover:border-[#F7D117]/50 hover:shadow-[0_0_15px_rgba(247,209,23,0.1)] transition-all duration-300 rounded-xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 cursor-pointer">
                       <div className="flex items-center gap-4 w-full md:w-auto">
                         <div className="w-24 h-16 md:w-32 md:h-20 bg-gray-900 rounded-lg flex items-center justify-center text-xs text-gray-600 overflow-hidden cursor-pointer shrink-0" onClick={() => device.screenshots?.[0] && setSelectedImg(device.screenshots[0])}>
                           {device.screenshots?.[0] ? <img src={device.screenshots[0]} className="w-full h-full object-cover" alt="Latest" /> : 'No Image'}
@@ -918,7 +1007,7 @@ export default function Home() {
                         <div className="min-w-0">
                           <h3 className="text-lg font-bold text-white truncate">{device.device_name}</h3>
                           <p className="text-xs text-gray-500 font-mono mt-1 truncate">IP: {device.ip_address || 'Not set'}</p>
-                          <p className="text-xs text-gray-400 mt-1">Idle: {device.idle_limit ?? 5}m</p>
+                          <p className="text-xs text-gray-400 mt-1">Idle: {device.idle_limit ?? 5}m | <span className="text-blue-400 font-mono">v{device.agent_version || '1.0.0'}</span></p>
                           <div className="flex items-center space-x-1 mt-2">
                             <div className={`w-2 h-2 rounded-full shrink-0 ${isDeviceOnline(device.last_heartbeat) ? 'bg-green-500' : 'bg-red-500'}`}></div>
                             <span className="text-xs text-gray-400">{isDeviceOnline(device.last_heartbeat) ? 'Online' : 'Offline'}</span>
@@ -926,13 +1015,13 @@ export default function Home() {
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
-                        <label className={`relative inline-flex items-center shrink-0 ${userRole === 'super_admin' || userRole === 'admin' ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}`}>
-                          <input type="checkbox" checked={device.is_active} onChange={() => handleToggleActive(device.id, device.is_active)} disabled={userRole !== 'super_admin' && userRole !== 'admin'} className="sr-only peer" />
+                        <label className={`relative inline-flex items-center shrink-0 ${hasAdminAccess ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'}`}>
+                          <input type="checkbox" checked={device.is_active} onChange={() => handleToggleActive(device.id, device.is_active)} disabled={!hasAdminAccess} className="sr-only peer" />
                           <div className="w-11 h-6 bg-gray-700 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#F7D117]"></div>
                         </label>
-                        <button onClick={() => openEditModal(device)} className="px-4 py-2 bg-[#F7D117]/10 text-[#F7D117] text-sm rounded-lg hover:bg-[#F7D117]/20 border border-[#F7D117]/20 whitespace-nowrap">Config</button>
-                        {(userRole === 'super_admin' || userRole === 'admin') && (
-                          <button onClick={() => handleDeleteDevice(device.id)} className="px-4 py-2 bg-red-500/10 text-red-500 text-sm font-bold rounded-lg border border-red-500/20 hover:bg-red-500/20 transition-colors whitespace-nowrap">Remove</button>
+                        <button onClick={() => openEditModal(device)} className="px-4 py-2 bg-[#F7D117]/10 text-[#F7D117] text-sm rounded-lg hover:bg-[#F7D117]/20 border border-[#F7D117]/20 transition-all whitespace-nowrap cursor-pointer">Config</button>
+                        {hasAdminAccess && (
+                          <button onClick={() => handleDeleteDevice(device.id)} className="px-4 py-2 bg-red-500/10 text-red-500 text-sm font-bold rounded-lg border border-red-500/20 hover:bg-red-500/20 transition-all whitespace-nowrap cursor-pointer">Remove</button>
                         )}
                       </div>
                     </div>
@@ -946,19 +1035,19 @@ export default function Home() {
              <div>
                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
                  <h2 className="text-2xl font-semibold">Telegram Groups</h2>
-                 <button onClick={handleAddGroupClick} className="px-4 py-2 bg-[#F7D117] text-black text-sm font-bold rounded-lg hover:bg-yellow-500 shrink-0 w-full sm:w-auto">+ Add Group</button>
+                 <button onClick={handleAddGroupClick} className="px-4 py-2 bg-[#F7D117] text-black text-sm font-bold rounded-lg hover:bg-yellow-500 shrink-0 w-full sm:w-auto transition-all cursor-pointer hover:shadow-[0_0_15px_rgba(247,209,23,0.4)]">+ Add Group</button>
                </div>
                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
                  {visibleGroups.map((group) => (
-                   <div key={group.id} className="bg-[#111111] p-6 rounded-2xl border border-gray-800 flex flex-col sm:flex-row justify-between items-start gap-4">
+                   <div key={group.id} className="bg-[#111111] p-6 rounded-2xl border border-gray-800 hover:border-[#F7D117]/50 hover:shadow-[0_0_15px_rgba(247,209,23,0.1)] transition-all duration-300 flex flex-col sm:flex-row justify-between items-start gap-4 cursor-pointer">
                      <div className="min-w-0 w-full">
                        <h3 className="text-lg font-bold text-white mb-1 truncate">{group.group_name}</h3>
                        <p className="text-xs text-gray-500 font-mono truncate">Chat ID: {group.chat_id}</p>
                      </div>
                      <div className="flex space-x-2 shrink-0 self-end sm:self-start">
-                       <button onClick={() => openEditGroupModal(group)} className="text-xs text-[#F7D117] bg-[#F7D117]/10 px-3 py-1 rounded-full border border-[#F7D117]/20 hover:bg-[#F7D117]/20 transition-colors">Edit</button>
-                       {(userRole === 'super_admin' || userRole === 'admin') && (
-                         <button onClick={() => handleRemoveGroup(group.id)} className="text-xs text-red-500 bg-red-500/10 px-3 py-1 rounded-full border border-red-500/20 hover:bg-red-500/20 transition-colors">Remove</button>
+                       <button onClick={() => openEditGroupModal(group)} className="text-xs text-[#F7D117] bg-[#F7D117]/10 px-3 py-1 rounded-full border border-[#F7D117]/20 hover:bg-[#F7D117]/20 transition-all cursor-pointer">Edit</button>
+                       {hasAdminAccess && (
+                         <button onClick={() => handleRemoveGroup(group.id)} className="text-xs text-red-500 bg-red-500/10 px-3 py-1 rounded-full border border-red-500/20 hover:bg-red-500/20 transition-all cursor-pointer">Remove</button>
                        )}
                      </div>
                    </div>
@@ -971,18 +1060,18 @@ export default function Home() {
             <div>
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
                 <h2 className="text-2xl font-semibold">Team Members</h2>
-                {(userRole === 'super_admin' || userRole === 'admin') && (
-                  <button onClick={() => setIsInviteModalOpen(true)} className="px-4 py-2 bg-[#F7D117] text-black text-sm font-bold rounded-lg hover:bg-yellow-500 shrink-0 w-full sm:w-auto">+ Invite Member</button>
+                {hasAdminAccess && (
+                  <button onClick={() => setIsInviteModalOpen(true)} className="px-4 py-2 bg-[#F7D117] text-black text-sm font-bold rounded-lg hover:bg-yellow-500 shrink-0 w-full sm:w-auto transition-all cursor-pointer hover:shadow-[0_0_15px_rgba(247,209,23,0.4)]">+ Invite Member</button>
                 )}
               </div>
 
-              <div className="hidden md:block bg-[#111111] border border-gray-800 rounded-2xl overflow-x-auto">
+              <div className="hidden md:block bg-[#111111] border border-gray-800 rounded-2xl overflow-x-auto hover:border-[#F7D117]/30 transition-all">
                 <table className="w-full text-left min-w-[600px]">
                   <thead className="bg-[#1a1a1a] text-gray-400 text-sm border-b border-gray-800">
                     <tr>
                       <th className="px-6 py-4 font-medium">Email</th>
                       <th className="px-6 py-4 font-medium">Role</th>
-                      {userRole === 'super_admin' && <th className="px-6 py-4 font-medium text-right">Actions (Admin)</th>}
+                      {hasAdminAccess && <th className="px-6 py-4 font-medium text-right">Actions</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-800">
@@ -990,20 +1079,28 @@ export default function Home() {
                       <tr key={member.id} className="hover:bg-[#1a1a1a]/50 transition-colors">
                         <td className="px-6 py-4 text-gray-300 font-mono text-sm whitespace-nowrap">{member.email}</td>
                         <td className="px-6 py-4 whitespace-nowrap">
-                          <span className={`px-3 py-1 rounded-full text-xs font-bold ${member.role === 'super_admin' ? 'bg-[#F7D117]/20 text-[#F7D117]' : member.role === 'admin' ? 'bg-blue-500/20 text-blue-400' : 'bg-gray-500/20 text-gray-400'}`}>{member.role}</span>
+                          <span className={`px-3 py-1 rounded-full text-xs font-bold ${member.email === 'mytexanagency@gmail.com' || member.role === 'super_admin' ? 'bg-[#F7D117]/20 text-[#F7D117]' : member.role === 'admin' ? 'bg-blue-500/20 text-blue-400' : 'bg-gray-500/20 text-gray-400'}`}>
+                            {member.email === 'mytexanagency@gmail.com' ? 'super admin' : member.role}
+                          </span>
                         </td>
-                        {userRole === 'super_admin' && (
+                        {hasAdminAccess && (
                           <td className="px-6 py-4 text-right whitespace-nowrap">
-                            {member.id !== session.user.id ? (
-                              <div className="flex items-center justify-end space-x-2">
-                                <select value={member.role} onChange={(e) => handleRoleChange(member.id, e.target.value)} className="bg-[#0a0a0a] border border-gray-700 rounded-lg px-2 py-1 text-sm text-white focus:outline-none focus:border-[#F7D117]">
-                                  <option value="admin">Admin</option>
-                                  <option value="editor">Editor</option>
-                                  <option value="contributor">Contributor</option>
-                                </select>
-                                <button onClick={() => handleDeleteMember(member.id)} className="px-2 py-1 bg-red-500/10 text-red-500 text-xs rounded border border-red-500/20 hover:bg-red-500/20">Delete</button>
-                              </div>
-                            ) : <span className="text-xs text-gray-500 italic">That's You</span>}
+                            {isTrueSuperAdmin ? (
+                              member.id !== session.user.id ? (
+                                <div className="flex items-center justify-end space-x-2">
+                                  <select value={member.role} onChange={(e) => handleRoleChange(member.id, e.target.value)} className="bg-[#0a0a0a] border border-gray-700 rounded-lg px-2 py-1 text-sm text-white focus:outline-none focus:border-[#F7D117] cursor-pointer">
+                                    <option value="admin">Admin</option>
+                                    <option value="editor">Editor</option>
+                                    <option value="contributor">Contributor</option>
+                                  </select>
+                                  <button onClick={() => handleDeleteMember(member.id)} className="px-2 py-1 bg-red-500/10 text-red-500 text-xs rounded border border-red-500/20 hover:bg-red-500/20 transition-all cursor-pointer">Delete</button>
+                                </div>
+                              ) : <span className="text-xs text-gray-500 italic">That's You</span>
+                            ) : (
+                              member.id !== session.user.id ? (
+                                <button onClick={() => handleDeleteMember(member.id)} className="px-3 py-1 bg-red-500/10 text-red-500 text-xs rounded border border-red-500/20 hover:bg-red-500/20 transition-all cursor-pointer">Delete</button>
+                              ) : <span className="text-xs text-gray-500 italic">That's You</span>
+                            )}
                           </td>
                         )}
                       </tr>
@@ -1014,27 +1111,35 @@ export default function Home() {
 
               <div className="md:hidden flex flex-col gap-4">
                 {visibleMembers.map((member) => (
-                  <div key={member.id} className="bg-[#111111] border border-gray-800 p-4 rounded-xl flex flex-col gap-3">
+                  <div key={member.id} className="bg-[#111111] border border-gray-800 p-4 rounded-xl flex flex-col gap-3 hover:border-[#F7D117]/30 transition-all cursor-pointer">
                     <div className="flex justify-between items-start">
                       <span className="text-gray-300 font-mono text-sm break-all">{member.email}</span>
-                      <span className={`shrink-0 ml-2 px-2 py-1 rounded text-[10px] font-bold ${member.role === 'super_admin' ? 'bg-[#F7D117]/20 text-[#F7D117]' : member.role === 'admin' ? 'bg-blue-500/20 text-blue-400' : 'bg-gray-500/20 text-gray-400'}`}>{member.role}</span>
+                      <span className={`shrink-0 ml-2 px-2 py-1 rounded text-[10px] font-bold ${member.email === 'mytexanagency@gmail.com' || member.role === 'super_admin' ? 'bg-[#F7D117]/20 text-[#F7D117]' : member.role === 'admin' ? 'bg-blue-500/20 text-blue-400' : 'bg-gray-500/20 text-gray-400'}`}>
+                        {member.email === 'mytexanagency@gmail.com' ? 'super admin' : member.role}
+                      </span>
                     </div>
-                    {userRole === 'super_admin' && member.id !== session.user.id && (
+                    {hasAdminAccess && member.id !== session.user.id && (
                       <div className="flex items-center justify-end space-x-2 mt-2 pt-3 border-t border-gray-800">
-                        <div className="relative">
-                          <button onClick={() => setRoleDropdownOpen(roleDropdownOpen === member.id ? null : member.id)} className="flex items-center space-x-2 bg-[#1a1a1a] border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white hover:border-[#F7D117] transition-colors"><span className="capitalize">{member.role}</span><svg className="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg></button>
-                          {roleDropdownOpen === member.id && (
-                            <>
-                              <div className="fixed inset-0 z-40" onClick={() => setRoleDropdownOpen(null)}></div>
-                              <div className="absolute right-0 mt-1 w-32 bg-[#111111] border border-gray-800 rounded-lg shadow-2xl z-50 overflow-hidden">
-                                {['admin', 'editor', 'contributor'].map((role) => (
-                                  <button key={role} onClick={() => { handleRoleChange(member.id, role); setRoleDropdownOpen(null); }} className={`w-full text-left px-3 py-2 text-xs capitalize hover:bg-[#1a1a1a] transition-colors ${member.role === role ? 'text-[#F7D117] font-bold' : 'text-gray-300'}`}>{role}</button>
-                                ))}
-                              </div>
-                            </>
-                          )}
-                        </div>
-                        <button onClick={() => handleDeleteMember(member.id)} className="w-8 h-8 flex items-center justify-center rounded bg-red-500/10 text-red-500 border border-red-500/20 hover:bg-red-500/20 transition-colors text-lg">✕</button>
+                        {isTrueSuperAdmin ? (
+                          <>
+                            <div className="relative">
+                              <button onClick={() => setRoleDropdownOpen(roleDropdownOpen === member.id ? null : member.id)} className="flex items-center space-x-2 bg-[#1a1a1a] border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white hover:border-[#F7D117] transition-all cursor-pointer"><span className="capitalize">{member.role}</span><svg className="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg></button>
+                              {roleDropdownOpen === member.id && (
+                                <>
+                                  <div className="fixed inset-0 z-40" onClick={() => setRoleDropdownOpen(null)}></div>
+                                  <div className="absolute right-0 mt-1 w-32 bg-[#111111] border border-gray-800 rounded-lg shadow-2xl z-50 overflow-hidden">
+                                    {['admin', 'editor', 'contributor'].map((role) => (
+                                      <button key={role} onClick={() => { handleRoleChange(member.id, role); setRoleDropdownOpen(null); }} className={`w-full text-left px-3 py-2 text-xs capitalize hover:bg-[#1a1a1a] transition-colors cursor-pointer ${member.role === role ? 'text-[#F7D117] font-bold' : 'text-gray-300'}`}>{role}</button>
+                                    ))}
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                            <button onClick={() => handleDeleteMember(member.id)} className="w-8 h-8 flex items-center justify-center rounded bg-red-500/10 text-red-500 border border-red-500/20 hover:bg-red-500/20 transition-all text-lg cursor-pointer">✕</button>
+                          </>
+                        ) : (
+                          <button onClick={() => handleDeleteMember(member.id)} className="px-4 py-2 rounded bg-red-500/10 text-red-500 border border-red-500/20 hover:bg-red-500/20 transition-all text-sm font-bold cursor-pointer">Delete</button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1043,7 +1148,7 @@ export default function Home() {
             </div>
           )}
 
-          {activeTab === 'blocker' && userRole === 'super_admin' && (
+          {activeTab === 'blocker' && isTrueSuperAdmin && (
             <div>
               <div className="mb-8">
                 <h2 className="text-2xl font-semibold">Site & App Blocker</h2>
@@ -1051,25 +1156,25 @@ export default function Home() {
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                <div className="bg-[#111111] p-6 rounded-2xl border border-gray-800">
+                <div className="bg-[#111111] p-6 rounded-2xl border border-gray-800 hover:border-[#F7D117]/30 transition-all duration-300">
                   <div className="flex justify-between items-center mb-6">
                     <div>
                       <h3 className="text-lg font-bold text-white">Blocked Websites</h3>
                       <p className="text-xs text-green-400 mt-1">✓ Common VPN Extensions auto-blocked</p>
                     </div>
-                    <button onClick={() => setIsAddBlockModalOpen(true)} className="px-3 py-1.5 bg-[#F7D117] text-black text-xs font-bold rounded-lg hover:bg-yellow-500 transition-colors shrink-0">+ Add Site</button>
+                    <button onClick={() => setIsAddBlockModalOpen(true)} className="px-3 py-1.5 bg-[#F7D117] text-black text-xs font-bold rounded-lg hover:bg-yellow-500 transition-all shrink-0 cursor-pointer hover:shadow-[0_0_10px_rgba(247,209,23,0.4)]">+ Add Site</button>
                   </div>
                   <div className="space-y-3">
                     {blockedSites.map((site) => {
                       const targetDevice = devices.find(d => d.id === site.device_id);
                       return (
-                        <div key={site.id} className="bg-[#0a0a0a] p-4 rounded-xl border border-gray-800 flex justify-between items-center">
+                        <div key={site.id} className="bg-[#0a0a0a] p-4 rounded-xl border border-gray-800 flex justify-between items-center hover:border-[#F7D117]/30 transition-all cursor-pointer">
                           <div>
                             <h4 className="text-sm font-bold text-white mb-1">{site.site_name}</h4>
                             <p className="text-xs text-gray-500 font-mono">{site.site_url}</p>
                             <p className="text-[10px] text-[#F7D117] mt-1">Device: {site.device_id ? (targetDevice ? targetDevice.device_name : 'Unknown') : 'ALL DEVICES'}</p>
                           </div>
-                          <button onClick={() => handleRemoveBlockedSite(site.id)} className="text-xs text-red-500 bg-red-500/10 px-3 py-1 rounded-full border border-red-500/20 hover:bg-red-500/20 transition-colors">Unblock</button>
+                          <button onClick={() => handleRemoveBlockedSite(site.id)} className="text-xs text-red-500 bg-red-500/10 px-3 py-1 rounded-full border border-red-500/20 hover:bg-red-500/20 transition-all cursor-pointer">Unblock</button>
                         </div>
                       );
                     })}
@@ -1077,22 +1182,22 @@ export default function Home() {
                   </div>
                 </div>
 
-                <div className="bg-[#111111] p-6 rounded-2xl border border-gray-800">
+                <div className="bg-[#111111] p-6 rounded-2xl border border-gray-800 hover:border-[#F7D117]/30 transition-all duration-300">
                   <div className="flex justify-between items-center mb-6">
                     <h3 className="text-lg font-bold text-white">Blocked Apps</h3>
-                    <button onClick={() => setIsAddAppBlockModalOpen(true)} className="px-3 py-1.5 bg-[#F7D117] text-black text-xs font-bold rounded-lg hover:bg-yellow-500 transition-colors">+ Add App</button>
+                    <button onClick={() => setIsAddAppBlockModalOpen(true)} className="px-3 py-1.5 bg-[#F7D117] text-black text-xs font-bold rounded-lg hover:bg-yellow-500 transition-all cursor-pointer hover:shadow-[0_0_10px_rgba(247,209,23,0.4)]">+ Add App</button>
                   </div>
                   <div className="space-y-3">
                     {blockedApps.map((app) => {
                       const targetDevice = devices.find(d => d.id === app.device_id);
                       return (
-                        <div key={app.id} className="bg-[#0a0a0a] p-4 rounded-xl border border-gray-800 flex justify-between items-center">
+                        <div key={app.id} className="bg-[#0a0a0a] p-4 rounded-xl border border-gray-800 flex justify-between items-center hover:border-[#F7D117]/30 transition-all cursor-pointer">
                           <div>
                             <h4 className="text-sm font-bold text-white mb-1">{app.app_name}</h4>
                             <p className="text-xs text-gray-500 font-mono">{app.process_name}</p>
                             <p className="text-[10px] text-[#F7D117] mt-1">Device: {app.device_id ? (targetDevice ? targetDevice.device_name : 'Unknown') : 'ALL DEVICES'}</p>
                           </div>
-                          <button onClick={() => handleRemoveBlockedApp(app.id)} className="text-xs text-red-500 bg-red-500/10 px-3 py-1 rounded-full border border-red-500/20 hover:bg-red-500/20 transition-colors">Unblock</button>
+                          <button onClick={() => handleRemoveBlockedApp(app.id)} className="text-xs text-red-500 bg-red-500/10 px-3 py-1 rounded-full border border-red-500/20 hover:bg-red-500/20 transition-all cursor-pointer">Unblock</button>
                         </div>
                       );
                     })}
@@ -1103,7 +1208,7 @@ export default function Home() {
             </div>
           )}
 
-          {activeTab === 'audit' && userRole === 'super_admin' && (
+          {activeTab === 'audit' && isTrueSuperAdmin && (
             <div>
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
                 <div>
@@ -1112,19 +1217,19 @@ export default function Home() {
                 </div>
                 
                 <div className="flex items-center space-x-2 w-full md:w-auto">
-                  <button onClick={handleExportLogs} className="flex-1 md:flex-none px-4 py-2 bg-green-600/20 text-green-400 text-sm font-bold rounded-lg border border-green-600/30 hover:bg-green-600/30 transition-colors flex items-center justify-center space-x-2">
+                  <button onClick={handleExportLogs} className="flex-1 md:flex-none px-4 py-2 bg-green-600/20 text-green-400 text-sm font-bold rounded-lg border border-green-600/30 hover:bg-green-600/30 transition-all flex items-center justify-center space-x-2 cursor-pointer">
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
                     <span>Export CSV</span>
                   </button>
                   
-                  <button onClick={handleDeleteLogs} disabled={selectedLogs.length === 0} className={`flex-1 md:flex-none px-4 py-2 text-sm font-bold rounded-lg border flex items-center justify-center space-x-2 transition-colors ${selectedLogs.length > 0 ? 'bg-red-500/20 text-red-500 border-red-500/30 hover:bg-red-500/30' : 'bg-gray-800 text-gray-500 border-gray-700 cursor-not-allowed'}`}>
+                  <button onClick={handleDeleteLogs} disabled={selectedLogs.length === 0} className={`flex-1 md:flex-none px-4 py-2 text-sm font-bold rounded-lg border flex items-center justify-center space-x-2 transition-all cursor-pointer ${selectedLogs.length > 0 ? 'bg-red-500/20 text-red-500 border-red-500/30 hover:bg-red-500/30' : 'bg-gray-800 text-gray-500 border-gray-700 cursor-not-allowed'}`}>
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
                     <span>Delete ({selectedLogs.length})</span>
                   </button>
                 </div>
               </div>
 
-              <div className="bg-[#111111] border border-gray-800 rounded-2xl overflow-x-auto">
+              <div className="bg-[#111111] border border-gray-800 rounded-2xl overflow-x-auto hover:border-[#F7D117]/30 transition-all">
                 <table className="w-full text-left min-w-[700px]">
                   <thead className="bg-[#1a1a1a] text-gray-400 text-sm border-b border-gray-800">
                     <tr>
@@ -1156,7 +1261,7 @@ export default function Home() {
             </div>
           )}
 
-          {activeTab === 'security' && userRole === 'super_admin' && (
+          {activeTab === 'security' && isTrueSuperAdmin && (
             <div>
               <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
                 <div>
@@ -1164,7 +1269,7 @@ export default function Home() {
                   <p className="text-sm text-gray-400 mt-1">Manage IP addresses allowed or blocked from accessing the dashboard.</p>
                 </div>
                 
-                <div className="flex items-center space-x-3 bg-[#111111] px-4 py-2 rounded-xl border border-gray-800">
+                <div className="flex items-center space-x-3 bg-[#111111] px-4 py-2 rounded-xl border border-gray-800 hover:border-[#F7D117]/30 transition-all">
                   <span className="text-sm font-medium text-gray-300">Enable IP Filter</span>
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input type="checkbox" checked={ipFilterEnabled} onChange={toggleIpFilter} className="sr-only peer" />
@@ -1173,7 +1278,7 @@ export default function Home() {
                 </div>
               </div>
 
-              <div className="bg-[#1a1a1a] p-4 rounded-xl mb-6 border border-gray-800 flex justify-between items-center">
+              <div className="bg-[#1a1a1a] p-4 rounded-xl mb-6 border border-gray-800 flex justify-between items-center hover:border-[#F7D117]/30 transition-all cursor-pointer">
                 <div>
                   <p className="text-sm text-gray-400">Your Current Public IP:</p>
                   <p className="text-lg font-mono text-[#F7D117]">{myIp}</p>
@@ -1184,36 +1289,36 @@ export default function Home() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                <div className="bg-[#111111] p-6 rounded-2xl border border-gray-800">
+                <div className="bg-[#111111] p-6 rounded-2xl border border-gray-800 hover:border-[#F7D117]/30 transition-all duration-300">
                   <h3 className="text-lg font-bold text-white mb-4">Add IP Rule</h3>
                   <form onSubmit={handleAddIpRule} className="space-y-4">
                     <div>
                       <label className="block text-sm text-gray-400 mb-1">IP Address</label>
-                      <input type="text" required value={newIp} onChange={(e) => setNewIp(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white font-mono" placeholder="e.g. 192.168.1.100" />
+                      <input type="text" required value={newIp} onChange={(e) => setNewIp(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white font-mono focus:border-[#F7D117] transition-all" placeholder="e.g. 192.168.1.100" />
                     </div>
                     <div>
                       <label className="block text-sm text-gray-400 mb-1">Rule Type</label>
-                      <select value={newIpType} onChange={(e) => setNewIpType(e.target.value as any)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white">
+                      <select value={newIpType} onChange={(e) => setNewIpType(e.target.value as any)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all cursor-pointer">
                         <option value="blacklist">Blacklist (Block this IP)</option>
                         <option value="whitelist">Whitelist (Allow ONLY this IP)</option>
                       </select>
                     </div>
-                    <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg hover:bg-yellow-500 transition-colors">Add Rule</button>
+                    <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg hover:bg-yellow-500 transition-all cursor-pointer hover:shadow-[0_0_10px_rgba(247,209,23,0.4)]">Add Rule</button>
                   </form>
                 </div>
 
-                <div className="bg-[#111111] p-6 rounded-2xl border border-gray-800">
+                <div className="bg-[#111111] p-6 rounded-2xl border border-gray-800 hover:border-[#F7D117]/30 transition-all duration-300">
                   <h3 className="text-lg font-bold text-white mb-4">Active IP Rules</h3>
-                  <div className="space-y-3 max-h-[400px] overflow-y-auto">
+                  <div className="space-y-3 max-h-[400px] overflow-y-auto pr-2">
                     {ipRules.map((rule) => (
-                      <div key={rule.id} className="flex items-center justify-between bg-[#0a0a0a] p-3 rounded-lg border border-gray-800">
+                      <div key={rule.id} className="flex items-center justify-between bg-[#0a0a0a] p-3 rounded-lg border border-gray-800 hover:border-[#F7D117]/30 transition-all">
                         <div className="flex items-center space-x-3">
                           <span className={`w-2 h-2 rounded-full ${rule.type === 'blacklist' ? 'bg-red-500' : 'bg-green-500'}`}></span>
                           <span className="font-mono text-white">{rule.ip_address}</span>
                         </div>
                         <div className="flex items-center space-x-3">
                           <span className={`text-xs font-bold uppercase ${rule.type === 'blacklist' ? 'text-red-500' : 'text-green-500'}`}>{rule.type}</span>
-                          <button onClick={() => handleRemoveIpRule(rule.id, rule.ip_address)} className="text-gray-500 hover:text-red-500 transition-colors">
+                          <button onClick={() => handleRemoveIpRule(rule.id, rule.ip_address)} className="text-gray-500 hover:text-red-500 transition-colors cursor-pointer">
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
                           </button>
                         </div>
@@ -1228,33 +1333,52 @@ export default function Home() {
         </div>
       </main>
 
+      {/* Modals */}
       {isProfileModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative my-8 max-h-[90vh] overflow-y-auto">
-            <button onClick={() => setIsProfileModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors">✕</button>
+          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative my-8 max-h-[90vh] overflow-y-auto hover:border-[#F7D117]/30 transition-all">
+            <button onClick={() => setIsProfileModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors cursor-pointer">✕</button>
             <h3 className="text-xl font-bold mb-6 text-center text-white">Account Settings</h3>
             <div className="flex flex-col items-center mb-8">
-              <div className="w-32 h-32 bg-gray-800 rounded-full mb-4 border-2 border-gray-600 overflow-hidden cursor-move flex items-center justify-center relative group" onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={handleMouseUp} onClick={() => !isDragging && fileInputRef.current?.click()}>
+              <div className="w-32 h-32 bg-gray-800 rounded-full mb-4 border-2 border-gray-600 overflow-hidden cursor-pointer flex items-center justify-center relative group hover:border-[#F7D117]/50 transition-all" onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={handleMouseUp} onClick={() => !isDragging && fileInputRef.current?.click()}>
                 {profileImage ? <img src={profileImage} alt="Profile" className="w-full h-full object-cover select-none pointer-events-none" style={{ transform: `scale(${zoomLevel}) translate(${imgPosition.x}px, ${imgPosition.y}px)` }} /> : <span className="text-xs text-gray-400 pointer-events-none">Click to Upload</span>}
                 <input type="file" ref={fileInputRef} onChange={handleImageUpload} accept="image/*" className="hidden" />
               </div>
               {profileImage && (
                 <div className="w-full mb-4">
                   <label className="text-xs text-gray-400 mb-2 flex justify-between"><span>Zoom</span><span>Drag image to adjust position</span></label>
-                  <input type="range" min="1" max="3" step="0.1" value={zoomLevel} onChange={(e) => setZoomLevel(parseFloat(e.target.value))} className="w-full accent-[#F7D117]" />
+                  <input type="range" min="1" max="3" step="0.1" value={zoomLevel} onChange={(e) => setZoomLevel(parseFloat(e.target.value))} className="w-full accent-[#F7D117] cursor-pointer" />
                 </div>
               )}
-              <button onClick={saveProfileImage} className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg hover:bg-yellow-500 transition-colors">Save Profile Picture</button>
+              <button onClick={saveProfileImage} className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg hover:bg-yellow-500 transition-all cursor-pointer hover:shadow-[0_0_10px_rgba(247,209,23,0.4)]">Save Profile Picture</button>
             </div>
             <hr className="border-gray-800 mb-8" />
             <div>
               <h4 className="text-lg font-semibold text-white mb-4">Change Password</h4>
-              {passMsg && <div className={`p-3 mb-4 text-sm rounded-lg ${passMsg.includes('success') ? 'bg-green-500/10 text-green-400' : 'bg-red-500/10 text-red-400'}`}>{passMsg}</div>}
+              {passMsg && <div className={`p-3 mb-4 text-sm rounded-lg ${passMsg.includes('success') ? 'bg-green-500/10 text-green-400 border border-green-500/20' : 'bg-red-500/10 text-red-400 border border-red-500/20'}`}>{passMsg}</div>}
               <form onSubmit={handleChangePassword} className="space-y-4">
-                <div><label className="block text-sm text-gray-400 mb-1">Current Password</label><input type="password" value={currentPass} onChange={(e) => setCurrentPass(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" required /></div>
-                <div><label className="block text-sm text-gray-400 mb-1">New Password</label><input type="password" value={newPass} onChange={(e) => setNewPass(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" required minLength={6} /></div>
-                <div><label className="block text-sm text-gray-400 mb-1">Confirm New Password</label><input type="password" value={confirmPass} onChange={(e) => setConfirmPass(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" required minLength={6} /></div>
-                <button type="submit" className="w-full py-2 bg-[#222] border border-gray-700 text-white font-bold rounded-lg hover:bg-[#333] transition-colors">Update Password</button>
+                <div className="relative">
+                  <label className="block text-sm text-gray-400 mb-1">Current Password</label>
+                  <input type={showCurrentPass ? "text" : "password"} value={currentPass} onChange={(e) => setCurrentPass(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all pr-10" required />
+                  <button type="button" onClick={() => setShowCurrentPass(!showCurrentPass)} className="absolute right-3 top-[30px] text-gray-500 hover:text-[#F7D117] cursor-pointer">
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+                  </button>
+                </div>
+                <div className="relative">
+                  <label className="block text-sm text-gray-400 mb-1">New Password</label>
+                  <input type={showNewPass ? "text" : "password"} value={newPass} onChange={(e) => setNewPass(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all pr-10" required minLength={6} />
+                  <button type="button" onClick={() => setShowNewPass(!showNewPass)} className="absolute right-3 top-[30px] text-gray-500 hover:text-[#F7D117] cursor-pointer">
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+                  </button>
+                </div>
+                <div className="relative">
+                  <label className="block text-sm text-gray-400 mb-1">Confirm New Password</label>
+                  <input type={showConfirmPass ? "text" : "password"} value={confirmPass} onChange={(e) => setConfirmPass(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all pr-10" required minLength={6} />
+                  <button type="button" onClick={() => setShowConfirmPass(!showConfirmPass)} className="absolute right-3 top-[30px] text-gray-500 hover:text-[#F7D117] cursor-pointer">
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+                  </button>
+                </div>
+                <button type="submit" className="w-full py-2 bg-[#222] border border-gray-700 text-white font-bold rounded-lg hover:bg-[#333] transition-all cursor-pointer">Update Password</button>
               </form>
             </div>
           </div>
@@ -1263,50 +1387,50 @@ export default function Home() {
 
       {isEditModalOpen && selectedDevice && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-lg relative my-8 max-h-[90vh] overflow-y-auto">
-            <button onClick={() => setIsEditModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors">✕</button>
+          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-lg relative my-8 max-h-[90vh] overflow-y-auto hover:border-[#F7D117]/30 transition-all">
+            <button onClick={() => setIsEditModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors cursor-pointer">✕</button>
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6 pr-6 gap-2">
               <h3 className="text-xl font-bold text-[#F7D117] whitespace-nowrap">Device Configuration</h3>
-              <span className="text-xs bg-[#222] px-2 py-1 rounded text-gray-400">Role: {userRole}</span>
+              <span className="text-xs bg-[#222] px-2 py-1 rounded text-gray-400">Role: {isMasterAdmin ? 'super admin' : userRole}</span>
             </div>
             <form onSubmit={handleEditDevice} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm text-gray-400 mb-1 flex justify-between"><span>Device Name</span>{userRole === 'editor' && <span className="text-xs text-red-400">(Locked)</span>}</label>
-                  <input type="text" required value={editDeviceName} onChange={(e) => setEditDeviceName(e.target.value)} disabled={userRole === 'editor' || userRole === 'contributor'} className={`w-full px-4 py-2 border rounded-lg ${userRole === 'editor' || userRole === 'contributor' ? 'bg-[#1a1a1a] border-gray-700 text-gray-500' : 'bg-[#0a0a0a] border-gray-800 text-white'}`} />
+                  <input type="text" required value={editDeviceName} onChange={(e) => setEditDeviceName(e.target.value)} disabled={userRole === 'editor' || userRole === 'contributor'} className={`w-full px-4 py-2 border rounded-lg focus:border-[#F7D117] transition-all ${userRole === 'editor' || userRole === 'contributor' ? 'bg-[#1a1a1a] border-gray-700 text-gray-500 cursor-not-allowed' : 'bg-[#0a0a0a] border-gray-800 text-white'}`} />
                 </div>
                 <div>
-                  <label className="block text-sm text-gray-400 mb-1 flex justify-between"><span>IP Address</span>{userRole !== 'super_admin' && <span className="text-xs text-red-400">(Locked)</span>}</label>
-                  <input type="text" value={editDeviceIp} onChange={(e) => setEditDeviceIp(e.target.value)} disabled={userRole !== 'super_admin'} className={`w-full px-4 py-2 border rounded-lg ${userRole === 'super_admin' ? 'bg-[#0a0a0a] border-gray-800 text-white' : 'bg-[#1a1a1a] border-gray-700 text-gray-500'}`} />
+                  <label className="block text-sm text-gray-400 mb-1 flex justify-between"><span>IP Address</span>{userRole !== 'super_admin' && userRole !== 'admin' && !isMasterAdmin && <span className="text-xs text-red-400">(Locked)</span>}</label>
+                  <input type="text" value={editDeviceIp} onChange={(e) => setEditDeviceIp(e.target.value)} disabled={userRole !== 'super_admin' && userRole !== 'admin' && !isMasterAdmin} className={`w-full px-4 py-2 border rounded-lg focus:border-[#F7D117] transition-all ${userRole === 'super_admin' || userRole === 'admin' || isMasterAdmin ? 'bg-[#0a0a0a] border-gray-800 text-white' : 'bg-[#1a1a1a] border-gray-700 text-gray-500 cursor-not-allowed'}`} />
                 </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm text-gray-400 mb-1 flex justify-between"><span>Interval (Minutes)</span>{userRole === 'editor' && <span className="text-xs text-red-400">(Locked)</span>}</label>
-                  <input type="number" min="1" required value={editInterval} onChange={(e) => setEditInterval(Number(e.target.value))} disabled={userRole === 'editor' || userRole === 'contributor'} className={`w-full px-4 py-2 border rounded-lg ${userRole === 'editor' || userRole === 'contributor' ? 'bg-[#1a1a1a] border-gray-700 text-gray-500' : 'bg-[#0a0a0a] border-gray-800 text-white'}`} />
+                  <input type="number" min="1" required value={editInterval} onChange={(e) => setEditInterval(Number(e.target.value))} disabled={userRole === 'editor' || userRole === 'contributor'} className={`w-full px-4 py-2 border rounded-lg focus:border-[#F7D117] transition-all ${userRole === 'editor' || userRole === 'contributor' ? 'bg-[#1a1a1a] border-gray-700 text-gray-500 cursor-not-allowed' : 'bg-[#0a0a0a] border-gray-800 text-white'}`} />
                 </div>
                 <div>
                     <label className="block text-sm text-gray-400 mb-1 flex justify-between"><span>Idle Limit (Minutes)</span>{userRole === 'editor' && <span className="text-xs text-red-400">(Locked)</span>}</label>
-                    <input type="number" min="0" required value={editIdleLimit} onChange={(e) => setEditIdleLimit(Number(e.target.value))} disabled={userRole === 'editor' || userRole === 'contributor'} className={`w-full px-4 py-2 border rounded-lg ${userRole === 'editor' || userRole === 'contributor' ? 'bg-[#1a1a1a] border-gray-700 text-gray-500' : 'bg-[#0a0a0a] border-gray-800 text-white'}`} />
+                    <input type="number" min="0" required value={editIdleLimit} onChange={(e) => setEditIdleLimit(Number(e.target.value))} disabled={userRole === 'editor' || userRole === 'contributor'} className={`w-full px-4 py-2 border rounded-lg focus:border-[#F7D117] transition-all ${userRole === 'editor' || userRole === 'contributor' ? 'bg-[#1a1a1a] border-gray-700 text-gray-500 cursor-not-allowed' : 'bg-[#0a0a0a] border-gray-800 text-white'}`} />
                     <p className="text-[10px] text-gray-500 mt-1">Set 0 to disable Idle Detection.</p>
                   </div>
               </div>
               <div className="grid grid-cols-1 gap-4">
                 <div>
                   <label className="block text-sm text-gray-400 mb-2">Telegram Groups</label>
-                  {userRole === 'super_admin' || userRole === 'admin' ? (
+                  {hasAdminAccess ? (
                     <div className="p-4 bg-[#0a0a0a] border border-gray-800 rounded-lg max-h-40 overflow-y-auto space-y-3">
                       <p className="text-xs text-gray-500 mb-2">Select multiple groups:</p>
                       {visibleGroups.map(g => (
                         <label key={g.id} className="flex items-center space-x-3 cursor-pointer group">
-                          <input type="checkbox" checked={editGroupIds.includes(g.id)} onChange={() => handleGroupCheckboxChange(g.id)} className="w-4 h-4 accent-[#F7D117] bg-[#111] border-gray-600 rounded" />
+                          <input type="checkbox" checked={editGroupIds.includes(g.id)} onChange={() => handleGroupCheckboxChange(g.id)} className="w-4 h-4 accent-[#F7D117] bg-[#111] border-gray-600 rounded cursor-pointer" />
                           <span className="text-sm text-gray-300 group-hover:text-white transition-colors">{g.group_name}</span>
                         </label>
                       ))}
                       {visibleGroups.length === 0 && <p className="text-xs text-gray-500">No groups available.</p>}
                     </div>
                   ) : (
-                    <select value={editGroupIds[0] || ''} onChange={(e) => setEditGroupIds(e.target.value ? [e.target.value] : [])} className="relative z-50 w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white">
+                    <select value={editGroupIds[0] || ''} onChange={(e) => setEditGroupIds(e.target.value ? [e.target.value] : [])} className="relative z-50 w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all cursor-pointer">
                       <option value="">-- Select Group --</option>
                       {visibleGroups.map(g => <option key={g.id} value={g.id}>{g.group_name}</option>)}
                     </select>
@@ -1317,14 +1441,14 @@ export default function Home() {
                 <div className="col-span-2 text-sm text-[#F7D117] font-semibold mb-1 flex justify-between"><span>Break Time</span>{userRole === 'editor' && <span className="text-xs text-red-400">(Locked)</span>}</div>
                 <div>
                   <label className="block text-xs text-gray-400 mb-1">Start</label>
-                  <input type="time" value={editBreakStart} onChange={(e) => setEditBreakStart(e.target.value)} disabled={userRole === 'editor' || userRole === 'contributor'} className={`w-full px-4 py-2 border rounded-lg ${userRole === 'editor' || userRole === 'contributor' ? 'bg-[#0a0a0a] border-gray-700 text-gray-500' : 'bg-[#0a0a0a] border-gray-800 text-white'}`} />
+                  <input type="time" value={editBreakStart} onChange={(e) => setEditBreakStart(e.target.value)} disabled={userRole === 'editor' || userRole === 'contributor'} className={`w-full px-4 py-2 border rounded-lg focus:border-[#F7D117] transition-all ${userRole === 'editor' || userRole === 'contributor' ? 'bg-[#0a0a0a] border-gray-700 text-gray-500 cursor-not-allowed' : 'bg-[#0a0a0a] border-gray-800 text-white'}`} />
                 </div>
                 <div>
                   <label className="block text-xs text-gray-400 mb-1">End</label>
-                  <input type="time" value={editBreakEnd} onChange={(e) => setEditBreakEnd(e.target.value)} disabled={userRole === 'editor' || userRole === 'contributor'} className={`w-full px-4 py-2 border rounded-lg ${userRole === 'editor' || userRole === 'contributor' ? 'bg-[#0a0a0a] border-gray-700 text-gray-500' : 'bg-[#0a0a0a] border-gray-800 text-white'}`} />
+                  <input type="time" value={editBreakEnd} onChange={(e) => setEditBreakEnd(e.target.value)} disabled={userRole === 'editor' || userRole === 'contributor'} className={`w-full px-4 py-2 border rounded-lg focus:border-[#F7D117] transition-all ${userRole === 'editor' || userRole === 'contributor' ? 'bg-[#0a0a0a] border-gray-700 text-gray-500 cursor-not-allowed' : 'bg-[#0a0a0a] border-gray-800 text-white'}`} />
                 </div>
               </div>
-              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4">Save Configuration</button>
+              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4 cursor-pointer hover:bg-yellow-500 transition-all hover:shadow-[0_0_15px_rgba(247,209,23,0.4)]">Save Configuration</button>
             </form>
           </div>
         </div>
@@ -1332,14 +1456,14 @@ export default function Home() {
 
       {isAddDeviceModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative max-h-[90vh] overflow-y-auto">
-            <button onClick={() => setIsAddDeviceModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors">✕</button>
+          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative max-h-[90vh] overflow-y-auto hover:border-[#F7D117]/30 transition-all">
+            <button onClick={() => setIsAddDeviceModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors cursor-pointer">✕</button>
             <h3 className="text-xl font-bold mb-6 text-[#F7D117]">Add New Device</h3>
             <form onSubmit={handleAddDevice} className="space-y-4">
-              <div><label className="block text-sm text-gray-400 mb-1">Device Name</label><input type="text" required value={newDeviceName} onChange={(e) => setNewDeviceName(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" placeholder="e.g. PC-01" /></div>
-              <div><label className="block text-sm text-gray-400 mb-1">IP Address</label><input type="text" value={newDeviceIp} onChange={(e) => setNewDeviceIp(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" placeholder="e.g. 192.168.1.10" /></div>
-              <div><label className="block text-sm text-gray-400 mb-1">MAC Address (Optional)</label><input type="text" value={newDeviceMac} onChange={(e) => setNewDeviceMac(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" placeholder="e.g. 123456789" /><p className="text-[10px] text-gray-500 mt-1">If you want to link this with an installed agent, enter its MAC address here.</p></div>
-              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4">Save Device</button>
+              <div><label className="block text-sm text-gray-400 mb-1">Device Name</label><input type="text" required value={newDeviceName} onChange={(e) => setNewDeviceName(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all" placeholder="e.g. PC-01" /></div>
+              <div><label className="block text-sm text-gray-400 mb-1">IP Address</label><input type="text" value={newDeviceIp} onChange={(e) => setNewDeviceIp(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all" placeholder="e.g. 192.168.1.10" /></div>
+              <div><label className="block text-sm text-gray-400 mb-1">MAC Address (Optional)</label><input type="text" value={newDeviceMac} onChange={(e) => setNewDeviceMac(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all" placeholder="e.g. 123456789" /><p className="text-[10px] text-gray-500 mt-1">If you want to link this with an installed agent, enter its MAC address here.</p></div>
+              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4 cursor-pointer hover:bg-yellow-500 transition-all hover:shadow-[0_0_15px_rgba(247,209,23,0.4)]">Save Device</button>
             </form>
           </div>
         </div>
@@ -1347,17 +1471,17 @@ export default function Home() {
 
       {isInviteModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative max-h-[90vh] overflow-y-auto">
-            <button onClick={() => setIsInviteModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors">✕</button>
+          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative max-h-[90vh] overflow-y-auto hover:border-[#F7D117]/30 transition-all">
+            <button onClick={() => setIsInviteModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors cursor-pointer">✕</button>
             <h3 className="text-xl font-bold mb-6 text-[#F7D117]">Invite New Member</h3>
             <form onSubmit={handleInviteMember} className="space-y-4">
-              <div><label className="block text-sm text-gray-400 mb-1">Email Address</label><input type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" /></div>
-              {userRole === 'super_admin' ? (
-                <div><label className="block text-sm text-gray-400 mb-1">Assign Role</label><select value={inviteRole} onChange={(e) => setInviteRole(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white"><option value="admin">Admin</option><option value="editor">Editor</option><option value="contributor">Contributor</option></select></div>
+              <div><label className="block text-sm text-gray-400 mb-1">Email Address</label><input type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all" /></div>
+              {isTrueSuperAdmin ? (
+                <div><label className="block text-sm text-gray-400 mb-1">Assign Role</label><select value={inviteRole} onChange={(e) => setInviteRole(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all cursor-pointer"><option value="admin">Admin</option><option value="editor">Editor</option><option value="contributor">Contributor</option></select></div>
               ) : (
                 <div className="p-3 bg-[#1a1a1a] border border-gray-800 rounded-lg"><p className="text-sm text-gray-400">Role will be assigned as <span className="text-[#F7D117] font-bold">Admin</span>.</p></div>
               )}
-              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4">Send Invitation</button>
+              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4 cursor-pointer hover:bg-yellow-500 transition-all hover:shadow-[0_0_15px_rgba(247,209,23,0.4)]">Send Invitation</button>
             </form>
           </div>
         </div>
@@ -1365,13 +1489,13 @@ export default function Home() {
 
       {isAddGroupModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative max-h-[90vh] overflow-y-auto">
-            <button onClick={() => setIsAddGroupModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors">✕</button>
+          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative max-h-[90vh] overflow-y-auto hover:border-[#F7D117]/30 transition-all">
+            <button onClick={() => setIsAddGroupModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors cursor-pointer">✕</button>
             <h3 className="text-xl font-bold mb-6 text-[#F7D117]">Add Telegram Group</h3>
             <form onSubmit={handleAddGroup} className="space-y-4">
-              <div><label className="block text-sm text-gray-400 mb-1">Group Name</label><input type="text" required value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" /></div>
-              <div><label className="block text-sm text-gray-400 mb-1">Chat ID</label><input type="text" required value={newGroupChatId} onChange={(e) => setNewGroupChatId(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" /></div>
-              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4">Save Group</button>
+              <div><label className="block text-sm text-gray-400 mb-1">Group Name</label><input type="text" required value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all" /></div>
+              <div><label className="block text-sm text-gray-400 mb-1">Chat ID</label><input type="text" required value={newGroupChatId} onChange={(e) => setNewGroupChatId(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all" /></div>
+              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4 cursor-pointer hover:bg-yellow-500 transition-all hover:shadow-[0_0_15px_rgba(247,209,23,0.4)]">Save Group</button>
             </form>
           </div>
         </div>
@@ -1379,13 +1503,13 @@ export default function Home() {
 
       {isEditGroupModalOpen && selectedGroup && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative max-h-[90vh] overflow-y-auto">
-            <button onClick={() => setIsEditGroupModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors">✕</button>
+          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative max-h-[90vh] overflow-y-auto hover:border-[#F7D117]/30 transition-all">
+            <button onClick={() => setIsEditGroupModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors cursor-pointer">✕</button>
             <h3 className="text-xl font-bold mb-6 text-[#F7D117]">Edit Telegram Group</h3>
             <form onSubmit={handleEditGroup} className="space-y-4">
-              <div><label className="block text-sm text-gray-400 mb-1">Group Name</label><input type="text" required value={editGroupName} onChange={(e) => setEditGroupName(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" /></div>
-              <div><label className="block text-sm text-gray-400 mb-1">Chat ID</label><input type="text" required value={editGroupChatId} onChange={(e) => setEditGroupChatId(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" /></div>
-              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4 hover:bg-yellow-500">Save Changes</button>
+              <div><label className="block text-sm text-gray-400 mb-1">Group Name</label><input type="text" required value={editGroupName} onChange={(e) => setEditGroupName(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all" /></div>
+              <div><label className="block text-sm text-gray-400 mb-1">Chat ID</label><input type="text" required value={editGroupChatId} onChange={(e) => setEditGroupChatId(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all" /></div>
+              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4 hover:bg-yellow-500 cursor-pointer transition-all">Save Changes</button>
             </form>
           </div>
         </div>
@@ -1393,13 +1517,13 @@ export default function Home() {
 
       {isAddBlockModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative max-h-[90vh] overflow-y-auto">
-            <button onClick={() => setIsAddBlockModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors">✕</button>
+          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative max-h-[90vh] overflow-y-auto hover:border-[#F7D117]/30 transition-all">
+            <button onClick={() => setIsAddBlockModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors cursor-pointer">✕</button>
             <h3 className="text-xl font-bold mb-6 text-[#F7D117]">Block New Website</h3>
             <form onSubmit={handleAddBlockedSite} className="space-y-4">
               <div>
                 <label className="block text-sm text-gray-400 mb-1">Select Target Device</label>
-                <select required={!applyToAllSites} disabled={applyToAllSites} value={blockDeviceId} onChange={(e) => setBlockDeviceId(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white disabled:opacity-50">
+                <select required={!applyToAllSites} disabled={applyToAllSites} value={blockDeviceId} onChange={(e) => setBlockDeviceId(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white disabled:opacity-50 focus:border-[#F7D117] transition-all cursor-pointer">
                   <option value="">-- Choose Device --</option>
                   {devices.map(d => (<option key={d.id} value={d.id}>{d.device_name}</option>))}
                 </select>
@@ -1410,14 +1534,14 @@ export default function Home() {
               </div>
               <div>
                 <label className="block text-sm text-gray-400 mb-1">Site Name</label>
-                <input type="text" required value={blockSiteName} onChange={(e) => setBlockSiteName(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" placeholder="e.g. Facebook" />
+                <input type="text" required value={blockSiteName} onChange={(e) => setBlockSiteName(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all" placeholder="e.g. Facebook" />
               </div>
               <div>
                 <label className="block text-sm text-gray-400 mb-1">Website URL</label>
-                <input type="text" required value={blockSiteUrl} onChange={(e) => setBlockSiteUrl(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" placeholder="e.g. facebook.com" />
+                <input type="text" required value={blockSiteUrl} onChange={(e) => setBlockSiteUrl(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all" placeholder="e.g. facebook.com" />
                 <p className="text-[10px] text-gray-500 mt-1">Do not include https:// or www. Just the domain name.</p>
               </div>
-              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4">Block Site</button>
+              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4 cursor-pointer hover:bg-yellow-500 transition-all hover:shadow-[0_0_15px_rgba(247,209,23,0.4)]">Block Site</button>
             </form>
           </div>
         </div>
@@ -1425,13 +1549,13 @@ export default function Home() {
 
       {isAddAppBlockModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative max-h-[90vh] overflow-y-auto">
-            <button onClick={() => setIsAddAppBlockModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors">✕</button>
+          <div className="bg-[#111111] border border-gray-800 p-6 rounded-2xl w-full max-w-md relative max-h-[90vh] overflow-y-auto hover:border-[#F7D117]/30 transition-all">
+            <button onClick={() => setIsAddAppBlockModalOpen(false)} className="absolute top-4 right-4 text-gray-500 hover:text-[#F7D117] transition-colors cursor-pointer">✕</button>
             <h3 className="text-xl font-bold mb-6 text-[#F7D117]">Block New App</h3>
             <form onSubmit={handleAddBlockedApp} className="space-y-4">
               <div>
                 <label className="block text-sm text-gray-400 mb-1">Select Target Device</label>
-                <select required={!applyToAllApps} disabled={applyToAllApps} value={blockAppDeviceId} onChange={(e) => setBlockAppDeviceId(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white disabled:opacity-50">
+                <select required={!applyToAllApps} disabled={applyToAllApps} value={blockAppDeviceId} onChange={(e) => setBlockAppDeviceId(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white disabled:opacity-50 focus:border-[#F7D117] transition-all cursor-pointer">
                   <option value="">-- Choose Device --</option>
                   {devices.map(d => (<option key={d.id} value={d.id}>{d.device_name}</option>))}
                 </select>
@@ -1442,14 +1566,14 @@ export default function Home() {
               </div>
               <div>
                 <label className="block text-sm text-gray-400 mb-1">App Name</label>
-                <input type="text" required value={blockAppName} onChange={(e) => setBlockAppName(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white" placeholder="e.g. Steam" />
+                <input type="text" required value={blockAppName} onChange={(e) => setBlockAppName(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white focus:border-[#F7D117] transition-all" placeholder="e.g. Steam" />
               </div>
               <div>
                 <label className="block text-sm text-gray-400 mb-1">Process Name</label>
-                <input type="text" required value={blockAppProcess} onChange={(e) => setBlockAppProcess(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white font-mono" placeholder="e.g. steam.exe" />
+                <input type="text" required value={blockAppProcess} onChange={(e) => setBlockAppProcess(e.target.value)} className="w-full px-4 py-2 bg-[#0a0a0a] border border-gray-800 rounded-lg text-white font-mono focus:border-[#F7D117] transition-all" placeholder="e.g. steam.exe" />
                 <p className="text-[10px] text-gray-500 mt-1">Task Manager-এ গিয়ে Details ট্যাবে অ্যাপের নাম দেখে নাও (যেমন: steam.exe, vlc.exe)।</p>
               </div>
-              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4">Block App</button>
+              <button type="submit" className="w-full py-2 bg-[#F7D117] text-black font-bold rounded-lg mt-4 cursor-pointer hover:bg-yellow-500 transition-all hover:shadow-[0_0_15px_rgba(247,209,23,0.4)]">Block App</button>
             </form>
           </div>
         </div>
